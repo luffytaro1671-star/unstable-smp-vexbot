@@ -20,10 +20,21 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Find project folder
+        id: find
+        run: |
+          echo "Files in repo:"
+          find . -maxdepth 2 -not -path './.git/*' | head -50
+          G=$(find . -name gradlew -not -path './.git/*' | head -n 1)
+          if [ -z "$G" ]; then echo "gradlew NOT FOUND in repo"; exit 1; fi
+          echo "dir=$(dirname "$G")" >> "$GITHUB_OUTPUT"
+
       - name: Make gradlew executable
+        working-directory: ${{ steps.find.outputs.dir }}
         run: chmod +x ./gradlew
 
       - name: Build
+        working-directory: ${{ steps.find.outputs.dir }}
         run: ./gradlew build --stacktrace
 
       - name: Upload the mod jar
@@ -31,6 +42,6 @@ jobs:
         with:
           name: mod-jar
           path: |
-            build/libs/*.jar
-            !build/libs/*-sources.jar
+            ${{ steps.find.outputs.dir }}/build/libs/*.jar
+            !${{ steps.find.outputs.dir }}/build/libs/*-sources.jar
           if-no-files-found: error
