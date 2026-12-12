@@ -11,6 +11,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Unzip the project
+        run: unzip -q -o UnstableSMP-VexbotControl.zip
+
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
@@ -23,10 +26,8 @@ jobs:
       - name: Find project folder
         id: find
         run: |
-          echo "Files in repo:"
-          find . -maxdepth 2 -not -path './.git/*' | head -50
           G=$(find . -name gradlew -not -path './.git/*' | head -n 1)
-          if [ -z "$G" ]; then echo "gradlew NOT FOUND in repo"; exit 1; fi
+          if [ -z "$G" ]; then echo "gradlew NOT FOUND"; exit 1; fi
           echo "dir=$(dirname "$G")" >> "$GITHUB_OUTPUT"
 
       - name: Make gradlew executable
