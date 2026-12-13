@@ -11,8 +11,34 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip the project
-        run: unzip -q -o UnstableSMP-VexbotControl.zip
+      - name: Unzip the project (any ZIP in the repo)
+        run: |
+          mkdir -p _unzipped
+          n=0
+          while IFS= read -r z; do
+            n=$((n+1))
+            echo "Unzipping: $z"
+            unzip -q -o "$z" -d "_unzipped/z$n" || true
+          done < <(find . -maxdepth 3 -iname '*.zip' -type f -not -path './.git/*' -not -path './_unzipped/*')
+          echo "Unzipped $n ZIP file(s)"
+
+      - name: Find project folder
+        run: |
+          list=""
+          while IFS= read -r g; do
+            d=$(dirname "$g")
+            v=$(grep -E '^mod_version=' "$d/gradle.properties" 2>/dev/null | head -n 1 | cut -d= -f2 | tr -d '\r ' || true)
+            list="$list${v:-0}|$d"$'\n'
+          done < <(find . -maxdepth 5 -name gradlew -type f -not -path './.git/*')
+          if [ -z "$list" ]; then
+            echo "::error::No gradlew found. Upload the project ZIP (or its unzipped files) to the repo root."
+            exit 1
+          fi
+          echo "Projects found (version|folder):"
+          printf '%s' "$list"
+          best=$(printf '%s' "$list" | sort -V | tail -n 1 | cut -d'|' -f2-)
+          echo "Using project folder: $best"
+          echo "PROJECT_DIR=$(cd "$best" && pwd)" >> "$GITHUB_ENV"
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
@@ -23,26 +49,25 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Find project folder
-        id: find
-        run: |
-          G=$(find . -name gradlew -not -path './.git/*' | head -n 1)
-          if [ -z "$G" ]; then echo "gradlew NOT FOUND"; exit 1; fi
-          echo "dir=$(dirname "$G")" >> "$GITHUB_OUTPUT"
-
-      - name: Make gradlew executable
-        working-directory: ${{ steps.find.outputs.dir }}
-        run: chmod +x ./gradlew
+      - name: Make gradlew executable (web uploads lose this flag)
+        run: chmod +x "$PROJECT_DIR/gradlew"
 
       - name: Build
-        working-directory: ${{ steps.find.outputs.dir }}
+        working-directory: ${{ env.PROJECT_DIR }}
         run: ./gradlew build --stacktrace
+
+      - name: Collect the mod jar
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/_out"
+          for j in "$PROJECT_DIR"/build/libs/*.jar; do
+            case "$j" in *-sources.jar|*-dev.jar) continue;; esac
+            cp "$j" "$GITHUB_WORKSPACE/_out/"
+          done
+          ls -la "$GITHUB_WORKSPACE/_out"
 
       - name: Upload the mod jar
         uses: actions/upload-artifact@v4
         with:
           name: mod-jar
-          path: |
-            ${{ steps.find.outputs.dir }}/build/libs/*.jar
-            !${{ steps.find.outputs.dir }}/build/libs/*-sources.jar
+          path: _out/*.jar
           if-no-files-found: error
